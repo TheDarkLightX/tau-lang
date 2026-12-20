@@ -20,6 +20,14 @@ result<tref> bound(size_t bits, std::initializer_list<tref> ports) {
 	using tau = tree<node>;
 	result<tref> r;
 	size_t type = 0;
+	// The current offset is identical for every port in this check.
+	tref current = nullptr;
+	auto input = [&](tref name) {
+		if (!current)
+			current = tau::get(tau::offset, tau::build_variable("t",
+				get_ba_type_id<node>(nat_type<node>())));
+		return tau::build_in_var(name, current, type);
+	};
 	for (tref arg : ports) {
 		if (!arg || !tau::get(arg).is(tau::bf)
 				|| !tau::get(arg).is_input_variable())
@@ -29,7 +37,7 @@ result<tref> bound(size_t bits, std::initializer_list<tref> ports) {
 		tref name = get_var_name_node<node>(tau::trim(arg));
 		if (!type || !name || !tau::get(name).is(tau::var_name)
 				|| tau::get(arg).get_ba_type() != type
-				|| !tau::subtree_equals(arg, tau::build_in_var_at_t(name, type)))
+				|| !tau::subtree_equals(arg, input(name)))
 			return r.with_assert_check_error(code::invalid_argument,
 				"Expected current inputs of one type");
 	}

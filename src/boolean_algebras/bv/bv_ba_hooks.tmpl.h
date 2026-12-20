@@ -95,6 +95,25 @@ auto exact_fold(Make make) {
 	};
 }
 
+// Fold literal subtraction without asking cvc5 to retain a negation
+// and a sum for each pair. Leave symbolic operands to the solver.
+inline bv subtract_literals(const bv& a, const bv& b) {
+	if (!a.isBitVectorValue() || !b.isBitVectorValue() || a.getSort() != b.getSort())
+		return normalize_bv(make_bitvector_sub(a, b));
+
+	// Binary strings have the carrier width. Drop the last borrow for
+	// subtraction modulo 2^width, including non-byte-aligned widths.
+	auto bits = a.getBitVectorValue(2);
+	const auto rhs = b.getBitVectorValue(2);
+	int borrow = 0;
+	for (size_t i = bits.size(); i-- > 0;) {
+		const int bit = bits[i] - rhs[i] - borrow;
+		bits[i] = static_cast<char>('0' + (bit & 1));
+		borrow = bit < 0;
+	}
+	return make_bitvector_value(bits.size(), bits, 2);
+}
+
 } // namespace bv_hooks_detail
 
 /** @internal @copydoc term_add @endinternal */
@@ -131,6 +150,16 @@ tref term_sub(tref symbol) {
 		if (bv_widening) {
 			auto cmp = compare_bv_consts(c1, c2);
 			if (!cmp || *cmp < 0) return symbol;
+		}
+		// Converting wide literals to binary strings costs more than the
+		// solver rewrite. Check the width once per registered type.
+		if (cached<node, bool>(get_ba_type_tree<node>(type_id), [&] {
+			return c1.getSort().getBitVectorSize() <= 256;
+		})) {
+			auto value = cached<node, bv>(symbol, [&] {
+				return subtract_literals(c1, c2);
+			});
+			return build_bv_constant<node>(value, type_id);
 		}
 		return build_bv_constant<node>(
 			normalize_bv(make_bitvector_sub(c1, c2)), type_id);

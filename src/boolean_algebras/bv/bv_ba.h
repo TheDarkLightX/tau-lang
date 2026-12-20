@@ -546,6 +546,17 @@ result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& sr
 // -----------------------------------------------------------------------------
 // Basic Boolean algebra infrastructure
 
+// Hooks that already memoize on the Tau tree share the solver without
+// retaining a second cache entry for the same operation.
+inline cvc5::Term simplify_bv_uncached(const cvc5::Term& fm) {
+	static cvc5::Solver* solver = [] {
+		auto* s = new cvc5_solver();
+		config_cvc5_solver(*s);
+		return s;
+	}();
+	return solver->simplify(fm);
+}
+
 /** @brief Normalise a BV term via cvc5's simplifier.
  *
  * One long-lived solver plus a result cache: constructing a solver per
@@ -567,13 +578,7 @@ inline cvc5::Term normalize_bv(const cvc5::Term& fm) {
 	static std::unordered_map<cvc5::Term, cvc5::Term> cache;
 	if (auto it = cache.find(fm); it != cache.end()) return it->second;
 #endif // TAU_CACHE
-	static cvc5::Solver* solver = [] {
-		auto* s = new cvc5_solver();
-		config_cvc5_solver(*s);
-		return s;
-	}();
-	// Use general simplification procedure
-	cvc5::Term res = solver->simplify(fm);
+	cvc5::Term res = simplify_bv_uncached(fm);
 #ifdef TAU_CACHE
 	cache.emplace(fm, res);
 #endif // TAU_CACHE

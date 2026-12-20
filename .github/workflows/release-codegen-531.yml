@@ -1,0 +1,180 @@
+name: Release code generation for 531
+on:
+  push:
+    branches: [ "checks/release-codegen-531-2d65011" ]
+    paths: [ ".github/workflows/release-codegen-531.yml" ]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  codegen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      TAU_STORE_REMOTE: ghcr.io/${{ github.repository }}
+      TAU_TEST_RESULTS_DIR: build/test-results
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 2d65011d37959ef5a15a06563d13c80e3da1b975
+          persist-credentials: false
+          submodules: recursive
+      - name: Check the source revision
+        run: test "$(git rev-parse HEAD)" = "2d65011d37959ef5a15a06563d13c80e3da1b975"
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: |
+            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
+            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
+      - uses: crazy-max/ghaction-github-runtime@v4
+      - name: Run Release with the code generation tests enabled
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./dev docker build-release-measured \
+            --build-arg BUILD_JOBS=4 \
+            --build-arg TAU_STORE_REMOTE="${TAU_STORE_REMOTE}" \
+            --build-arg TAU_BUILD_CODEGEN_TESTS=ON \
+            --secret id=gh_token,env=GH_TOKEN \
+            --cache-from type=gha,scope=tau-deps \
+            --cache-from type=gha,scope=tau-base
+      - name: Verify that every code generation suite actually ran
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          from xml.etree import ElementTree
+          from pathlib import Path
+          tests = {t.get("name"): t for t in ElementTree.parse("build/test-results/junit.xml").iter("testcase")}
+          need = set("""
+          test_bounded_arithmetic
+          test_bv_codegen
+          test_codegen_cli-always_one_emits
+          test_codegen_cli-backend_failure_exit_4
+          test_codegen_cli-compile_reads_the_ltl_timeout_option
+          test_codegen_cli-data_game_only_emits
+          test_codegen_cli-fixed_and_relative_comparison_held
+          test_codegen_cli-positional_atom_latched
+          test_codegen_cli-template_witness_atom_emitted
+          test_codegen_cli-unknown_is_not_unrealizable
+          test_codegen_cli-unknown_names_the_budget
+          test_codegen_cli-unrealizable_exit_3
+          test_codegen_cli-unrealizable_full_ltl
+          test_codegen_parity
+          test_cpp_codegen
+          test_cpp_codegen_bench
+          test_cpp_codegen_data_atoms
+          test_cpp_codegen_program_desc
+          test_cpp_codegen_pwr
+          test_cpp_codegen_roundtrip
+          test_qlt_codegen
+          test_repl-ba_compile-hsb
+          test_repl-ba_compile-nlang
+          test_repl-ba_compile-qint
+          test_repl-compile_verb-aiger_arbiter
+          test_repl-compile_verb-aiger_history_latch
+          test_repl-compile_verb-aiger_later_fixed_input
+          test_repl-compile_verb-aiger_output_path
+          test_repl-compile_verb-aiger_refuses_ctl_star
+          test_repl-compile_verb-aiger_refuses_product
+          test_repl-compile_verb-aiger_refuses_unrealizable
+          test_repl-compile_verb-aiger_refuses_update_stream
+          test_repl-compile_verb-aiger_refuses_wide_streams
+          test_repl-compile_verb-aiger_stdin
+          test_repl-compile_verb-benchmarks_print_the_report
+          test_repl-compile_verb-configure_failure_is_reported
+          test_repl-compile_verb-cxx_other_family_refused
+          test_repl-compile_verb-cxx_override_is_used
+          test_repl-compile_verb-define_keeps_semicolon
+          test_repl-compile_verb-define_reaches_configure
+          test_repl-compile_verb-echo
+          test_repl-compile_verb-echo_dot
+          test_repl-compile_verb-empty_spec
+          test_repl-compile_verb-example_reactive_program
+          test_repl-compile_verb-generator_long_option
+          test_repl-compile_verb-ltl_lookback_under_eventuality
+          test_repl-compile_verb-machine_above_table_edges
+          test_repl-compile_verb-machine_arbiter
+          test_repl-compile_verb-machine_arbiter_random
+          test_repl-compile_verb-machine_delay
+          test_repl-compile_verb-machine_delay_random
+          test_repl-compile_verb-machine_falls_back
+          test_repl-compile_verb-machine_fixed_conjunct
+          test_repl-compile_verb-machine_fixed_input
+          test_repl-compile_verb-machine_fixed_output
+          test_repl-compile_verb-machine_gen_table
+          test_repl-compile_verb-machine_historically
+          test_repl-compile_verb-machine_later_fixed_input_held
+          test_repl-compile_verb-machine_later_fixed_input_latched
+          test_repl-compile_verb-machine_later_fixed_input_under_since
+          test_repl-compile_verb-machine_liveness
+          test_repl-compile_verb-machine_liveness_random
+          test_repl-compile_verb-machine_once
+          test_repl-compile_verb-machine_trace_check_detects_a_violation
+          test_repl-compile_verb-machine_unrealizable
+          test_repl-compile_verb-native_build_of_a_js_named_spec_is_not_refused
+          test_repl-compile_verb-native_build_type
+          test_repl-compile_verb-no_sdk_for_debug-arm64
+          test_repl-compile_verb-no_sdk_for_debug-gcc
+          test_repl-compile_verb-no_sdk_for_debug-msvc
+          test_repl-compile_verb-no_sdk_for_debug-w64
+          test_repl-compile_verb-no_sdk_for_debug-wasm-nothreads
+          test_repl-compile_verb-no_spec
+          test_repl-compile_verb-paths_default_out
+          test_repl-compile_verb-paths_relative_out
+          test_repl-compile_verb-paths_same_spec
+          test_repl-compile_verb-plays_formula_strategy
+          test_repl-compile_verb-plays_run_strategy
+          test_repl-compile_verb-plays_run_strategy_from_start
+          test_repl-compile_verb-plays_run_strategy_goal_met
+          test_repl-compile_verb-plays_run_strategy_witness
+          test_repl-compile_verb-plays_view_on_bits
+          test_repl-compile_verb-plays_view_on_order_types
+          test_repl-compile_verb-preset_with_sdk_dir_env
+          test_repl-compile_verb-prints_every_output
+          test_repl-compile_verb-run_prints_no_report
+          test_repl-compile_verb-sdk_compiler_missing
+          test_repl-compile_verb-sdk_compiler_moved
+          test_repl-compile_verb-sdk_dir_env_missing
+          test_repl-compile_verb-sdk_dir_flag_wins
+          test_repl-compile_verb-solves_as_run
+          test_repl-compile_verb-solves_as_run_from_start
+          test_repl-compile_verb-solves_as_run_witness
+          test_repl-compile_verb-spec_named_like_the_temporary_is_kept
+          test_repl-compile_verb-spec_through_a_linked_directory_is_kept
+          test_repl-compile_verb-stdin_empty
+          test_repl-compile_verb-stdin_empty_with_output
+          test_repl-compile_verb-tau_cxx_env
+          test_repl-compile_verb-two_specs
+          test_repl-compile_verb-unknown_preset
+          test_repl-compile_verb-warm_up_tautology
+          test_repl-gen_verb-cmake_names_tau_package
+          test_repl-gen_verb-codegen_alias
+          test_repl-gen_verb-declared_bv_file_stream_is_replayable
+          test_repl-gen_verb-declared_bv_stream_is_replayable
+          test_repl-gen_verb-empty_spec
+          test_repl-gen_verb-no_spec
+          test_repl-gen_verb-one_spec
+          test_repl-gen_verb-output_file_binding
+          test_repl-gen_verb-output_with_two_specs
+          test_repl-gen_verb-refuse_nonempty_dir
+          test_repl-gen_verb-reuse_artifact_dir
+          test_repl-gen_verb-stdin_default_dir
+          test_repl-gen_verb-stdin_twice_is_error
+          test_repl-gen_verb-two_specs
+          test_repl-ltl_matrix-realizable_undecided_is_unknown
+          test_repl-ltl_matrix-run_undecided_gives_no_verdict
+          test_repl-ltl_matrix-unrealizable_undecided_is_unknown
+          test_sbf_codegen
+          """.split())
+          passed = {n for n,t in tests.items() if all(t.find(k) is None for k in ("failure", "skipped", "error")) and t.get("status", "run") == "run"}
+          print(f"{len(passed)} passed out of {len(tests)} total, {len(need & passed)} of {len(need)} required tests passed")
+          if need - passed:
+              raise SystemExit("Missing or unsuccessful tests " + str(sorted(need - passed)))
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('build/test-results/junit.xml') != '' }}
+        with:
+          name: release-codegen-531
+          path: build/test-results/junit.xml
+          retention-days: 7
